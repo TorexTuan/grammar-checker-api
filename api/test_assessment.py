@@ -82,7 +82,7 @@ class AssessmentServiceTests(SimpleTestCase):
         self.assertEqual(result['overall_score'], 78)
         self.assertEqual(client.models.generate_content.call_count, 2)
         called_models = [call.kwargs['model'] for call in client.models.generate_content.call_args_list]
-        self.assertEqual(called_models, ['gemini-3.5-flash-lite', 'gemini-3.8-flash'])
+        self.assertEqual(called_models, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'])
 
 
 class AssessmentApiTests(APITestCase):

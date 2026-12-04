@@ -273,7 +273,7 @@ def assess_quality(request):
     except AssessmentTimeout:
         return Response({'success': False, 'error': 'Quality assessment timed out.'}, status=status.HTTP_504_GATEWAY_TIMEOUT)
     except InvalidAssessmentResponse:
-        return Response({'success': False, 'error': 'Gemini returned an invalid assessment.'}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({'success': False, 'error': 'Groq returned an invalid assessment.'}, status=status.HTTP_502_BAD_GATEWAY)
     except AssessmentError:
         return Response({'success': False, 'error': 'Quality assessment is temporarily unavailable.'}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     finally:

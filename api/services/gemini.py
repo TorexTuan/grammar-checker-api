@@ -1,14 +1,12 @@
 import json
-import os
 import re
-
-from google import genai
-from google.genai import types
+from .groq import GROQ_FALLBACK_MODEL, GROQ_MODEL, get_groq_client, parse_json_content
 
 
-GEMINI_MODEL = 'gemini-3.8-flash'
-GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite'
-GEMINI_REQUEST_TIMEOUT_MS = 11000
+# Kept as aliases so existing practice imports and database source labels remain stable.
+GEMINI_MODEL = GROQ_MODEL
+GEMINI_FALLBACK_MODEL = GROQ_FALLBACK_MODEL
+GEMINI_REQUEST_TIMEOUT_MS = 20000
 
 IRREGULAR_VERB_FORMS = {
     'been': ('be', 'quá khứ phân từ (V3)'),
@@ -46,14 +44,7 @@ GENERIC_EXPLANATION_MARKERS = (
 
 
 def get_gemini_client():
-    api_key = os.getenv('GEMINI_API_KEY', '').strip()
-    return genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            timeout=GEMINI_REQUEST_TIMEOUT_MS,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
-    ) if api_key else None
+    return get_groq_client(GEMINI_REQUEST_TIMEOUT_MS)
 
 
 SYSTEM_PROMPT = """
@@ -433,6 +424,13 @@ def _contextual_fallback_explanation(issue, text=''):
     original_form = _verb_form(original)
     compound_subject_change = _compound_subject_pronoun_change(original, replacement)
 
+    # A first conditional uses the present simple in its if-clause.
+    if original_word == 'will' and not replacement_word and re.search(r'\bif\b', prefix, flags=re.IGNORECASE):
+        return (
+            change + 'Đây là mệnh đề “if” của câu điều kiện loại 1. Sau “if” dùng thì hiện tại đơn '
+            'để nói về điều kiện, không dùng “will”; “will” chỉ dùng ở mệnh đề kết quả.'
+        )
+
     existential_noun, existential_number = _existential_be_subject(issue, text)
     if existential_noun:
         return (
@@ -618,14 +616,13 @@ def explain_issues_in_vietnamese(issues, text=''):
             response = client.models.generate_content(
                 model=model,
                 contents=json.dumps(input_issues, ensure_ascii=False),
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    response_mime_type='application/json',
-                    temperature=0.1,
-                    thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
-                ),
+                config={
+                    'system_instruction': SYSTEM_PROMPT,
+                    'temperature': 0.1,
+                    'max_tokens': 8192,
+                },
             )
-            result = json.loads((response.text or '').strip())
+            result = parse_json_content(response.text)
             if not isinstance(result, list):
                 raise ValueError('Gemini returned an invalid explanation list.')
             explanations = {
@@ -648,7 +645,7 @@ def explain_issues_in_vietnamese(issues, text=''):
                     issue['concept_code'] = concepts[issue['id']]
             return issues, explained
         except Exception as exc:
-            print(f'[Gemini Explanation Warning] {model}: {exc}')
+            print(f'[Groq Explanation Warning] {model}: {exc}')
             if model != GEMINI_MODEL or not any(code in str(exc) for code in ('503', '504')):
                 break
     return issues, 0

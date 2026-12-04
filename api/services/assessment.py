@@ -1,12 +1,11 @@
 import json
 import math
 
-from google.genai import types
-
 from .gemini import get_gemini_client
+from .groq import parse_json_content
 
 
-ASSESSMENT_MODELS = ('gemini-3.5-flash-lite', 'gemini-3.8-flash')
+ASSESSMENT_MODELS = ('openai/gpt-oss-120b', 'openai/gpt-oss-20b')
 CRITERIA = ('grammar', 'clarity', 'coherence', 'vocabulary')
 
 
@@ -130,7 +129,7 @@ def normalize_assessment(payload):
 def assess_text_quality(text, language='en-US'):
     client = get_gemini_client()
     if not client:
-        raise AssessmentError('GEMINI_API_KEY is not configured.')
+        raise AssessmentError('GROQ_API_KEY is not configured.')
 
     request_payload = {'language': language, 'text': text}
     for index, model in enumerate(ASSESSMENT_MODELS):
@@ -139,31 +138,29 @@ def assess_text_quality(text, language='en-US'):
             response = client.models.generate_content(
                 model=model,
                 contents=json.dumps(request_payload, ensure_ascii=False),
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    response_mime_type='application/json',
-                    temperature=0.1,
-                    thinking_config=types.ThinkingConfig(
-                        thinking_level=types.ThinkingLevel.LOW,
-                    ),
-                ),
+                    config={
+                        'system_instruction': SYSTEM_PROMPT,
+                        'response_mime_type': 'application/json',
+                        'temperature': 0.1,
+                        'max_tokens': 4096,
+                    },
             )
             try:
-                payload = json.loads((response.text or '').strip())
+                payload = parse_json_content(response.text)
             except (TypeError, ValueError, AttributeError) as exc:
-                raise InvalidAssessmentResponse('Gemini returned invalid JSON.') from exc
+                raise InvalidAssessmentResponse('Groq returned invalid JSON.') from exc
             return normalize_assessment(payload)
         except InvalidAssessmentResponse as exc:
-            print(f'[Gemini Assessment Invalid Response] {model}: {exc}')
+            print(f'[Groq Assessment Invalid Response] {model}: {exc}')
             if has_fallback:
                 continue
             raise
         except Exception as exc:
-            print(f'[Gemini Assessment Warning] {model}: {exc}')
+            print(f'[Groq Assessment Warning] {model}: {exc}')
             if has_fallback and (_is_timeout_error(exc) or _is_retryable_model_error(exc)):
                 continue
             if _is_timeout_error(exc):
-                raise AssessmentTimeout('Gemini assessment request timed out.') from exc
-            raise AssessmentError('Gemini assessment request failed.') from exc
+                raise AssessmentTimeout('Groq assessment request timed out.') from exc
+            raise AssessmentError('Groq assessment request failed.') from exc
 
-    raise AssessmentError('Gemini assessment request failed.')
+    raise AssessmentError('Groq assessment request failed.')

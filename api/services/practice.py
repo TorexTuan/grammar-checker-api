@@ -5,10 +5,8 @@ import random
 import re
 
 from django.core.cache import cache
-from google import genai
-from google.genai import types
-
 from .gemini import GEMINI_FALLBACK_MODEL, GEMINI_MODEL
+from .groq import get_groq_client, parse_json_content
 
 
 TOPICS = {
@@ -327,16 +325,7 @@ def _record_provider_failure():
 
 
 def _practice_client(timeout_ms):
-    api_key = os.getenv('GEMINI_API_KEY', '').strip()
-    if not api_key:
-        return None
-    return genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            timeout=timeout_ms,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
-    )
+    return get_groq_client(timeout_ms)
 
 
 def generate_with_gemini(
@@ -375,18 +364,18 @@ def generate_with_gemini(
             response = client.models.generate_content(
                 model=model,
                 contents=json.dumps(request_payload, ensure_ascii=False),
-                config=types.GenerateContentConfig(
-                    system_instruction=PRACTICE_PROMPT,
-                    response_mime_type='application/json',
-                    temperature=0.65,
-                    thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
-                ),
+                config={
+                    'system_instruction': PRACTICE_PROMPT,
+                    'response_mime_type': 'application/json',
+                    'temperature': 0.65,
+                    'max_tokens': 6000,
+                },
             )
-            payload = json.loads((response.text or '').strip())
+            payload = parse_json_content(response.text)
             if isinstance(payload, dict):
                 payload = payload.get('exercises')
             if not isinstance(payload, list):
-                raise ValueError('Gemini returned an invalid exercise list.')
+                raise ValueError('Groq returned an invalid exercise list.')
             valid = []
             seen = set()
             for item in payload:
@@ -400,9 +389,9 @@ def generate_with_gemini(
             if valid:
                 _record_provider_success()
                 return valid, source
-            raise ValueError('Gemini returned no valid exercises.')
+            raise ValueError('Groq returned no valid exercises.')
         except Exception as exc:
-            print(f'[Practice Gemini Warning] {model}: {exc}')
+            print(f'[Practice Groq Warning] {model}: {exc}')
             _record_provider_failure()
             if model == GEMINI_MODEL and (_retryable(exc) or isinstance(exc, (ValueError, json.JSONDecodeError))):
                 continue

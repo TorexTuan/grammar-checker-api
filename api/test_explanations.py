@@ -222,6 +222,15 @@ class ContextualExplanationTests(SimpleTestCase):
         self.assertIn('Ở thì quá khứ', explanation)
         self.assertIn('là “were”, không dùng “was”', explanation)
 
+    def test_first_conditional_does_not_use_will_in_if_clause(self):
+        text = 'If I will have more free time, I will practice English every day.'
+        explanation = _contextual_fallback_explanation(
+            self.issue(text, 'will', '', 'GRAMMAR • U:VERB:TENSE'), text,
+        )
+        self.assertIn('mệnh đề “if”', explanation)
+        self.assertIn('câu điều kiện loại 1', explanation)
+        self.assertIn('không dùng “will”', explanation)
+
     @patch('api.services.gemini.get_gemini_client')
     def test_generic_gemini_explanation_does_not_replace_specific_fallback(self, client_factory):
         text = "My brother haven't finished the report."
